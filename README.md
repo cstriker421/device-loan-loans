@@ -12,7 +12,7 @@ C4 Container diagram, with its own database and its own Function App.
 | C4 container | Loan Service, with the Loans DB |
 | Technology | Azure Functions v4, Node.js 22, TypeScript, Cosmos DB for NoSQL (serverless) |
 | Endpoints | `POST /api/loans` (reserve), `GET /api/health` |
-| Tests | **45 automated tests**, run with `npm test`, no Azure needed |
+| Tests | **65 automated tests**, run with `npm test`, no Azure needed |
 | Sibling repositories | [`device-loan-catalogue`](https://github.com/cstriker421/device-loan-catalogue) (Catalogue Service). Web app and notification repositories are planned |
 | Status | Reserve is built and verified against real Cosmos DB (dev). Not yet deployed to test (see Status). |
 
@@ -20,7 +20,7 @@ C4 Container diagram, with its own database and its own Function App.
 
 ```bash
 npm ci
-npm test            # builds, then runs 45 tests with Node's built-in runner
+npm test            # builds, then runs 65 tests with Node's built-in runner
 ```
 
 The tests use in-memory fakes, so no database or account is needed. They cover the domain rules,
@@ -139,7 +139,7 @@ through a logging port, so business code has no dependency on Azure.
 
 ## Status
 
-- Built and verified: domain rules, ports, Cosmos adapters, reserve use case, `POST /api/loans`, `/api/health`, seed script, structured logging, 45 tests, live checks of concurrency and idempotency against Cosmos (dev).
+- Built and verified: domain rules, ports, Cosmos adapters, reserve use case, `POST /api/loans`, `/api/health`, seed script, structured logging, 65 tests (across 5 files), live checks of concurrency and idempotency against Cosmos (dev).
 - **Not yet done:** collect and return (staff), availability counts for the Catalogue Service, JWT validation and role checks with Auth0, Service Bus events, deployment to the test environment, CI/CD, `/ready`, correlation IDs.
 - **Security notes:** the student identity is read from the `x-student-id` header only until Auth0 token validation is added, so it can be spoofed. Do not leave this service publicly deployed with that header.
 - **Known limitation:** reserving writes two containers, which Cosmos cannot make atomic. If the process crashes between claiming a unit and saving the loan, the unit stays reserved with no loan. Ordinary failures are compensated, and a failed compensation is logged as an error. Reservation expiry or a reconciliation job would close the gap.
