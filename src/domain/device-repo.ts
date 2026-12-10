@@ -18,4 +18,7 @@ export interface DeviceRepo {
    * or NotFoundError if it no longer exists
    */
   replace(device: Device, expectedVersion: string): Promise<string>;
+
+  /** Number of available units of a model */
+  countAvailable(modelId: string): Promise<number>;
 }

@@ -7,7 +7,7 @@ import type { Container } from '@azure/cosmos';
 import { CosmosDeviceRepo } from './cosmos-device-repo';
 import { CosmosLoanRepo } from './cosmos-loan-repo';
 import { collectDevice, createDevice, reserveDevice } from '../domain/device';
-import { createLoan } from '../domain/loan';
+import { collectLoan, createLoan, returnLoan } from '../domain/loan';
 import { ConcurrencyError, DuplicateError, NotFoundError } from '../domain/persistence';
 
 type Doc = Record<string, unknown> & { id: string };
@@ -34,13 +34,14 @@ class FakeContainer {
       this.docs.set(this.key(pk, doc.id), stored);
       return { resource: stored, etag: stored._etag };
     },
-    query: (spec: { parameters: { name: string; value: unknown }[] }, opts: { partitionKey: string }) => ({
+    query: (spec: { query: string; parameters: { name: string; value: unknown }[] }, opts?: { partitionKey: string }) => ({
       fetchAll: async () => {
         const filters = spec.parameters.filter((p) => p.name !== '@limit');
         const limit = spec.parameters.find((p) => p.name === '@limit')?.value as number | undefined;
         const rows = [...this.docs.values()]
-          .filter((d) => d[this.partitionField] === opts.partitionKey)
-          .filter((d) => filters.every((p) => d[p.name.slice(1)] === p.value));
+          .filter((d) => !opts || d[this.partitionField] === opts.partitionKey)
+          .filter((d) => filters.every((p) => (Array.isArray(p.value) ? p.value.includes(d[p.name.slice(1)]) : d[p.name.slice(1)] === p.value)));
+        if (spec.query.includes('VALUE COUNT(1)')) return { resources: [rows.length] };
         return { resources: (limit ? rows.slice(0, limit) : rows).map((d) => ({ ...d })) };
       },
     }),
@@ -149,4 +150,28 @@ test('loans: replace is guarded by the version', async () => {
   assert.notEqual(v2, v1.version);
   await assert.rejects(() => repo.replace(v1.item, v1.version), ConcurrencyError);
   await assert.rejects(() => repo.replace(loan('ghost'), 'x'), NotFoundError);
+});
+
+test('devices: countAvailable counts only available units of that model', async () => {
+  const repo = new CosmosDeviceRepo(asContainer(new FakeContainer('modelId')));
+  await repo.add(unit('dev-1'));
+  await repo.add(unit('dev-2'));
+  await repo.add(unit('other-1', 'dm-002'));
+  const first = (await repo.get('dm-001', 'dev-1'))!;
+  await repo.replace(reserveDevice(first.item), first.version);
+  assert.equal(await repo.countAvailable('dm-001'), 1);
+  assert.equal(await repo.countAvailable('dm-404'), 0);
+});
+
+test('loans: findById works across students, and lists split by student and by status', async () => {
+  const repo = new CosmosLoanRepo(asContainer(new FakeContainer('studentId', 'idempotencyKey')));
+  await repo.create(loan('loan-1', 'auth0|s1', 'key-aaaaaaaa'));
+  await repo.create(collectLoan(loan('loan-2', 'auth0|s2', 'key-bbbbbbbb'), 'auth0|staff', NOW));
+  await repo.create(returnLoan(collectLoan(loan('loan-3', 'auth0|s1', 'key-cccccccc'), 'auth0|staff', NOW), 'auth0|staff', NOW));
+  const found = await repo.findById('loan-2');
+  assert.equal(found?.item.studentId, 'auth0|s2');
+  assert.ok(found?.version);
+  assert.equal(await repo.findById('nope'), undefined);
+  assert.deepEqual((await repo.listByStudent('auth0|s1')).map((l) => l.id).sort(), ['loan-1', 'loan-3']);
+  assert.deepEqual((await repo.listActive()).map((l) => l.id).sort(), ['loan-1', 'loan-2']);
 });

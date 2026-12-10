@@ -5,6 +5,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from '../app/logger';
 import type { ReserveLoanDeps } from '../app/reserve-loan';
+import type { ChangeLoanDeps } from '../app/change-loan-status';
+import { createAuthenticator } from '../auth/auth';
+import type { Authenticate } from '../auth/auth';
+import { createCachedJwks } from '../auth/jwks';
+import { FakeEventPublisher } from '../infra/fake-event-publisher';
 import type { DeviceRepo } from '../domain/device-repo';
 import type { LoanRepo } from '../domain/loan-repo';
 import { CosmosDeviceRepo } from '../infra/cosmos-device-repo';
@@ -25,7 +30,8 @@ function openConfiguredContainer(containerVariable: string) {
   const endpoint = requireEnv('COSMOS_ENDPOINT');
   const database = requireEnv('COSMOS_DATABASE_ID');
   const container = requireEnv(containerVariable);
-  const key = requireEnv('COSMOS_KEY');
+  // Unset in Azure: the Function App's managed identity is used instead of a key
+  const key = process.env.COSMOS_KEY?.trim() || undefined;
 
   // One line saying which db this instance talks to (never log key)
   console.info(
@@ -62,3 +68,33 @@ export function createReserveLoanDeps(log: Logger): ReserveLoanDeps {
     now: () => new Date(),
   };
 }
+
+export function createChangeLoanDeps(log: Logger): ChangeLoanDeps {
+  return {
+    devices: getDeviceRepo(),
+    loans: getLoanRepo(),
+    events: new FakeEventPublisher(log),
+    log,
+    now: () => new Date(),
+  };
+}
+
+let authenticator: Authenticate | undefined;
+
+/**
+ * Checks Auth0 tokens against the tenant's public keys (JWKS), so there is no secret to hold.
+ * Built on the first request, so a missing setting fails that request rather than the whole app.
+ */
+export const authenticate: Authenticate = (header) => {
+  if (!authenticator) {
+    const domain = requireEnv('AUTH0_DOMAIN');
+    if (domain.includes('/')) {
+      throw new Error('AUTH0_DOMAIN must be a bare host name without https:// or a path.');
+    }
+    authenticator = createAuthenticator(
+      { issuer: `https://${domain}/`, audience: requireEnv('AUTH0_AUDIENCE') },
+      createCachedJwks(`https://${domain}/.well-known/jwks.json`),
+    );
+  }
+  return authenticator(header);
+};

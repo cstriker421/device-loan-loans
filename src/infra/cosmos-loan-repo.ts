@@ -84,4 +84,36 @@ export class CosmosLoanRepo implements LoanRepo {
       throw error;
     }
   }
+
+  // Cross-partition: staff look loans up by id without knowing the student
+  async findById(id: string): Promise<Versioned<Loan> | undefined> {
+    const { resources } = await this.container.items
+      .query<LoanDocument>({ query: 'SELECT * FROM c WHERE c.id = @id', parameters: [{ name: '@id', value: id }] })
+      .fetchAll();
+    return resources.length > 0 ? toVersioned(resources[0]) : undefined;
+  }
+
+  async listByStudent(studentId: string): Promise<Loan[]> {
+    const { resources } = await this.container.items
+      .query<LoanDocument>(
+        {
+          query: 'SELECT * FROM c WHERE c.studentId = @studentId ORDER BY c.reservedAt DESC',
+          parameters: [{ name: '@studentId', value: studentId }],
+        },
+        { partitionKey: studentId },
+      )
+      .fetchAll();
+    return resources.map((doc) => toVersioned(doc).item);
+  }
+
+  // shortcut: one cross-partition query over all active loans; page it if the desk view grows past a few hundred
+  async listActive(): Promise<Loan[]> {
+    const { resources } = await this.container.items
+      .query<LoanDocument>({
+        query: 'SELECT * FROM c WHERE ARRAY_CONTAINS(@status, c.status) ORDER BY c.reservedAt DESC',
+        parameters: [{ name: '@status', value: ['reserved', 'collected'] }],
+      })
+      .fetchAll();
+    return resources.map((doc) => toVersioned(doc).item);
+  }
 }

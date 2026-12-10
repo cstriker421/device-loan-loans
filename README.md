@@ -11,46 +11,46 @@ C4 Container diagram, with its own database and its own Function App.
 |---|---|
 | C4 container | Loan Service, with the Loans DB |
 | Technology | Azure Functions v4, Node.js 22, TypeScript, Cosmos DB for NoSQL (serverless) |
-| Endpoints | `POST /api/loans` (reserve), `GET /api/health` |
-| Tests | **65 automated tests**, run with `npm test`, no Azure needed |
+| Endpoints | `POST /api/loans` (student), `POST /api/loans/{loanId}/collect` and `/return` (staff), `GET /api/loans`, `GET /api/availability`, `GET /api/health` |
+| Tests | **79 automated tests**, run with `npm test` and in CI on every push, no Azure needed |
 | Sibling repositories | [`device-loan-catalogue`](https://github.com/cstriker421/device-loan-catalogue) (Catalogue Service). Web app and notification repositories are planned |
-| Status | Reserve is built and verified against real Cosmos DB (dev). Not yet deployed to test (see Status). |
+| Status | Reserve, collect, return, loan lists and availability are built, with Auth0 sign-in and role checks, and deployed to Test by GitHub Actions (see Status) |
 
 ## Quick Start for a Review
 
 ```bash
 npm ci
-npm test            # builds, then runs 65 tests with Node's built-in runner
+npm test            # builds, then runs 79 tests with Node's built-in runner
 ```
 
 The tests use in-memory fakes, so no database or account is needed. They cover the domain rules,
-the Cosmos adapters against a stand-in container, the reserve use case, and the HTTP layer.
+the Cosmos adapters against a stand-in container, the use cases, the token checks (with test tokens signed
+by a locally generated key), and every endpoint, including 401 and 403 responses.
 
 ## API
 
-### `POST /api/loans`: reserve a device
+Every endpoint except `/api/health` needs `Authorization: Bearer <Auth0 access token>` for the API
+`https://deviceloan.api`. The caller's id is the token's `sub`, and the roles come from the claim
+`https://deviceloan.api/roles`. No token or an invalid one gives `401` with `WWW-Authenticate: Bearer`;
+the wrong role gives `403` (`forbidden`).
 
-Headers: `Idempotency-Key` (8 to 64 characters), `x-student-id` (**temporary**, see Security notes).
-Body: `{ "modelId": "dm-001" }`
+| Endpoint | Role | Success | Other answers |
+|---|---|---|---|
+| `POST /api/loans` | student | `201` with `{ "loan": … }`, `dueAt` exactly 48 hours after `reservedAt`. `200` with the original loan when the same `Idempotency-Key` is reused | `409` `no_unit_available`, `400` `invalid_request` with `issues` |
+| `POST /api/loans/{loanId}/collect` | staff | `200` with the loan, now `collected`, with `collectedAt` and `collectedBy` | `404` `loan_not_found`, `409` `invalid_state` |
+| `POST /api/loans/{loanId}/return` | staff | `200` with the loan, now `returned`; the unit is available again | `404` `loan_not_found`, `409` `invalid_state` (e.g. never collected) |
+| `GET /api/loans` | student or staff | `200` with `{ "loans": [...] }`: staff see every reserved or collected loan, a student sees their own | |
+| `GET /api/availability?modelIds=dm-001,dm-002` | student or staff | `200` with `{ "availability": { "dm-001": 2, … } }`. Called by the Catalogue Service with the user's token | `400` for no models, more than 50, or a malformed id |
+| `GET /api/health` | none | `200` `{"status":"ok","service":"loan-service"}` | |
+
+Any endpoint can answer `500` `internal_error` with a safe message; the real cause is in the logs.
 
 ```bash
-curl -i -X POST http://localhost:7071/api/loans \
-  -H "Content-Type: application/json" \
-  -H "x-student-id: auth0|alice" -H "Idempotency-Key: key-alice-0001" \
-  -d '{"modelId":"dm-001"}'
+curl -i -X POST "https://<loan-app>.azurewebsites.net/api/loans" \
+  -H "Authorization: Bearer $STUDENT_TOKEN" -H "Idempotency-Key: key-alice-0001" \
+  -H "Content-Type: application/json" -d '{"modelId":"dm-001"}'
+curl -i -X POST "https://<loan-app>.azurewebsites.net/api/loans/<loanId>/collect" -H "Authorization: Bearer $STAFF_TOKEN"
 ```
-
-| Status | Meaning |
-|---|---|
-| `201` | Reserved. Body: `{ "loan": { id, deviceId, modelId, studentId, idempotencyKey, status: "reserved", reservedAt, dueAt } }`. `dueAt` is exactly 48 hours after `reservedAt` |
-| `200` | The same `Idempotency-Key` was used before: the original loan is returned and nothing new is created |
-| `409` | `no_unit_available`: no device of that model could be secured |
-| `400` | `invalid_request` with an `issues` list naming every problem |
-| `500` | `internal_error`: a safe message only. The real cause is in the logs |
-
-### `GET /api/health`
-
-Returns `{"status":"ok","service":"loan-service"}`.
 
 ## How the Code is Organised
 
@@ -59,11 +59,13 @@ Ports and adapters. Dependencies point inwards, and only `config` chooses adapte
 | Folder | Layer | What is in it |
 |---|---|---|
 | `src/domain` | Domain | `Device` and `Loan` with their status rules, validation and 48-hour due date (`device.ts`, `loan.ts`). Repository ports, error types, and `restore.ts` which re-validates stored data. No I/O, no Azure imports |
-| `src/app` | Application | `reserve-loan.ts` (the use case) and `logger.ts` (a logging port) |
-| `src/infra` | Infrastructure | Cosmos adapters for devices and loans, with separate stored-document types |
-| `src/http` | HTTP edge | `reserve-loan-handler.ts` maps outcomes to status codes. `function-logger.ts` writes structured logs. Kept outside `src/functions` so it can be tested |
-| `src/functions` | Entry points | The Azure Functions registrations: `reserve-loan-http.ts`, `health-http.ts` |
-| `src/config` | Composition root | `appServices.ts` builds the repositories lazily from environment variables |
+| `src/app` | Application | Use cases: `reserve-loan.ts`, `change-loan-status.ts` (collect and return), `list-loans.ts`, `count-available.ts`. Ports: `logger.ts`, `events.ts` |
+| `src/auth` | Authentication | Token validation and role checks (`auth.ts`), cached Auth0 signing keys (`jwks.ts`). The same module as the Catalogue Service |
+| `src/infra` | Infrastructure | Cosmos adapters for devices and loans, with separate stored-document types. `FakeEventPublisher` writes events to the log in place of Service Bus |
+| `src/http` | HTTP edge | `endpoint.ts` checks the token and role, times the request, and turns failures into safe responses. One handler file per group of endpoints maps outcomes to status codes. Kept outside `src/functions` so it can be tested |
+| `src/functions` | Entry points | The Azure Functions registrations |
+| `src/config` | Composition root | `appServices.ts` builds the repositories and the token checker lazily from environment variables |
+| `src/testing` | Test support | In-memory repositories and test-token signing, used only by the tests |
 | `src/seed` | Tooling | Seeds 3 units for each of the 8 catalogue models (24 devices), safe to repeat |
 
 ## Concurrency and Idempotency
@@ -73,6 +75,8 @@ Reserving touches two Cosmos containers, so the service is built to be safe unde
 - **No double booking.** A unit is claimed with an **ETag** check. If another request changed it first, the write is refused and the service tries the next unit. It re-reads up to three times, then answers `409`.
 - **Safe retries.** `Idempotency-Key` plus a Cosmos **unique key** on `/idempotencyKey` (unique per student partition) means a repeated or double-submitted request creates one loan, never two.
 - **Compensation.** If a unit is claimed but the loan cannot be saved, the unit is released again. If the release also fails, that is logged as an error (see Status).
+
+- **Collect and return.** The loan changes first, guarded by its ETag; the device follows. Two staff clicking at once: one records it, the other gets the loan back unchanged. A repeated request answers `200` with the loan and changes nothing, and it repairs the device if an earlier attempt failed between the two writes.
 
 Verified against real Cosmos in dev: six students competing for three units gave exactly three reservations, and five simultaneous requests with one key gave one loan.
 
@@ -93,7 +97,9 @@ Environment variables only, with no defaults. A missing one fails with an error 
 | `COSMOS_DATABASE_ID` | `loans-db` |
 | `COSMOS_DEVICES_CONTAINER_ID` | `devices` |
 | `COSMOS_LOANS_CONTAINER_ID` | `loans` |
-| `COSMOS_KEY` | Account key. Held in the shell or app settings. Never in a file or in git |
+| `COSMOS_KEY` | Optional. Account key for local development and the seed script, held in the shell. **Not set in Azure**: the Function App's managed identity (Cosmos *Data Contributor* on `loans-db`) is used instead |
+| `AUTH0_DOMAIN` | Tenant host only, e.g. `dev-xxxx.us.auth0.com` (no `https://`) |
+| `AUTH0_AUDIENCE` | The Auth0 API identifier, `https://deviceloan.api` |
 
 ## Run It Against Your Own Cosmos Account
 
@@ -134,12 +140,24 @@ through a logging port, so business code has no dependency on Azure.
 | `loan.reserve.contention` | warning | Heavy contention: three rounds of conflicts, so the request answered `409` |
 | `loan.reserve.compensated` | info | A claimed unit was released again |
 | `loan.reserve.compensation_failed` | **error** | A unit may be stuck reserved: needs attention |
-| `http.loans.reserve` | info or warning | One summary per request: status, outcome, `durationMs` |
-| `http.loans.reserve.failed` | error | Unexpected failure, with the cause. The caller gets a generic 500 |
+| `loan.collected`, `loan.returned` | info | Staff recorded a hand-over or a return |
+| `loan.collect.conflict`, `loan.return.conflict` | warning | Another staff member changed the loan first; it was re-read |
+| `loan.device.missing`, `loan.device.unexpected_state` | **error** | A loan's device could not be brought in line: needs attention |
+| `event.published` | info | `FakeEventPublisher`: the event the Notification Service will consume |
+| `event.publish_failed` | **error** | The change stands but its event was lost |
+| `auth.rejected` | warning | A request was refused: `status` and a short `reason` (never the token) |
+| `http.<endpoint>` | info or warning | One summary per request: status, outcome, `durationMs`, `userId` |
+| `http.<endpoint>.failed` | error | Unexpected failure, with the cause. The caller gets a generic 500 |
+
+## Deployment
+
+`.github/workflows/build.yml` runs on every push and pull request: install, build, run the tests with
+coverage, and package the exact build. On a push to `main` it then signs in to Azure with GitHub OIDC
+(no stored password), deploys to the Test Function App, and smoke tests it: `/api/health` must answer
+`200`, and availability and reservation without a token must answer `401`.
 
 ## Status
 
-- Built and verified: domain rules, ports, Cosmos adapters, reserve use case, `POST /api/loans`, `/api/health`, seed script, structured logging, 65 tests (across 5 files), live checks of concurrency and idempotency against Cosmos (dev).
-- **Not yet done:** collect and return (staff), availability counts for the Catalogue Service, JWT validation and role checks with Auth0, Service Bus events, deployment to the test environment, CI/CD, `/ready`, correlation IDs.
-- **Security notes:** the student identity is read from the `x-student-id` header only until Auth0 token validation is added, so it can be spoofed. Do not leave this service publicly deployed with that header.
+- Built and verified: domain rules, ports, Cosmos adapters, reserve, collect, return, loan lists, availability counts, Auth0 token and role checks, `FakeEventPublisher`, seed script, structured logging, 79 tests in CI, automatic deployment to Test.
+- **Not yet done:** Service Bus (events are logged by `FakeEventPublisher`), `/ready`, correlation IDs, gated Staging.
 - **Known limitation:** reserving writes two containers, which Cosmos cannot make atomic. If the process crashes between claiming a unit and saving the loan, the unit stays reserved with no loan. Ordinary failures are compensated, and a failed compensation is logged as an error. Reservation expiry or a reconciliation job would close the gap.

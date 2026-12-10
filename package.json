@@ -16,7 +16,8 @@
   "dependencies": {
     "@azure/cosmos": "^4.10.2",
     "@azure/functions": "^4.0.0",
-    "@azure/identity": "^4.14.1"
+    "@azure/identity": "^4.14.1",
+    "jose": "^5.10.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

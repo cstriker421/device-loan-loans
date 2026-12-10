@@ -20,4 +20,13 @@ export interface LoanRepo {
    * (returns the new version, else it rejects with ConcurrencyError or NotFoundError)
    */
   replace(loan: Loan, expectedVersion: string): Promise<string>;
+
+  /** Finds a loan by id alone (staff know the loan, not the student) */
+  findById(id: string): Promise<Versioned<Loan> | undefined>;
+
+  /** One student's loans, newest first */
+  listByStudent(studentId: string): Promise<Loan[]>;
+
+  /** Every reserved or collected loan, newest first (the staff desk view) */
+  listActive(): Promise<Loan[]>;
 }

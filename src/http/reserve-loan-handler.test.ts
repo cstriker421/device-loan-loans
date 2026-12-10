@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { before, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import type { HttpRequest, InvocationContext } from '@azure/functions';
 import { createReserveLoanHandler } from './reserve-loan-handler';
@@ -9,6 +9,14 @@ import type { DeviceRepo } from '../domain/device-repo';
 import type { Loan } from '../domain/loan';
 import type { LoanRepo } from '../domain/loan-repo';
 import { DuplicateError } from '../domain/persistence';
+import { testAuth } from '../testing/tokens';
+
+let auth: Awaited<ReturnType<typeof testAuth>>;
+let good: Record<string, string>;
+before(async () => {
+  auth = await testAuth();
+  good = { authorization: `Bearer ${await auth.tokenFor(['student'])}`, 'idempotency-key': 'key-alice-0001' };
+});
 
 const NOW = new Date('2026-11-10T09:00:00.000Z');
 
@@ -24,6 +32,7 @@ class FakeDevices implements DeviceRepo {
     return this.units.filter((u) => u.modelId === modelId).slice(0, limit).map((u) => ({ item: u, version: '1' }));
   }
   async replace() { return '2'; }
+  async countAvailable() { return 0; }
 }
 
 class FakeLoans implements LoanRepo {
@@ -38,6 +47,9 @@ class FakeLoans implements LoanRepo {
     return [...this.store.values()].find((l) => l.studentId === studentId && l.idempotencyKey === key);
   }
   async replace() { return '1'; }
+  async findById() { return undefined; }
+  async listByStudent() { return []; }
+  async listActive() { return []; }
 }
 
 const unit = (id: string, modelId = 'dm-001') => createDevice({ id, modelId, assetTag: `TAG-${id}` });
@@ -53,7 +65,7 @@ const setup = (...units: Device[]) => {
   } as unknown as InvocationContext;
   let n = 0;
   const buildDeps: BuildDeps = (log) => ({ devices, loans, log, newId: () => `loan-${++n}`, now: () => NOW });
-  return { devices, loans, lines, context, handler: createReserveLoanHandler(buildDeps) };
+  return { devices, loans, lines, context, handler: createReserveLoanHandler(buildDeps, auth.authenticate) };
 };
 
 const req = (opts: { headers?: Record<string, string>; body?: unknown; rawJsonError?: boolean }) =>
@@ -62,7 +74,6 @@ const req = (opts: { headers?: Record<string, string>; body?: unknown; rawJsonEr
     json: async () => { if (opts.rawJsonError) throw new SyntaxError('Unexpected token'); return opts.body; },
   }) as unknown as HttpRequest;
 
-const good = { 'x-student-id': 'auth0|alice', 'idempotency-key': 'key-alice-0001' };
 type Body = { loan?: Loan; error?: { code: string; message: string; issues?: string[] } };
 
 test('201 with the loan when a unit is reserved, and one JSON summary line is logged', async () => {
@@ -94,13 +105,37 @@ test('409 with a clear code when no unit of the model is available', async () =>
   assert.equal((res.jsonBody as Body).error?.code, 'no_unit_available');
 });
 
-test('400 listing every problem when headers are missing, with no storage call', async () => {
+test('the student is the token subject, not anything the caller sends', async () => {
+  const { handler, context } = setup(unit('dev-1'));
+  const res = await handler(req({ headers: { ...good, 'x-student-id': 'auth0|mallory' }, body: { modelId: 'dm-001' } }), context);
+  assert.equal((res.jsonBody as Body).loan?.studentId, 'auth0|alice');
+});
+
+test('401 with a Bearer challenge and no storage call when there is no token', async () => {
+  const { handler, context, devices, lines } = setup(unit('dev-1'));
+  const res = await handler(req({ headers: { 'idempotency-key': 'key-alice-0001' }, body: { modelId: 'dm-001' } }), context);
+  assert.equal(res.status, 401);
+  assert.deepEqual(res.headers, { 'WWW-Authenticate': 'Bearer' });
+  assert.equal(devices.calls, 0);
+  const rejected = lines.map((l) => JSON.parse(l.line)).find((l) => l.event === 'auth.rejected');
+  assert.equal(rejected.reason, 'missing_token');
+});
+
+test('403 when a staff member tries to reserve', async () => {
   const { handler, context, devices } = setup(unit('dev-1'));
-  const res = await handler(req({ body: { modelId: 'dm-001' } }), context);
+  const staff = { ...good, authorization: `Bearer ${await auth.tokenFor(['staff'], 'auth0|staff-1')}` };
+  const res = await handler(req({ headers: staff, body: { modelId: 'dm-001' } }), context);
+  assert.equal(res.status, 403);
+  assert.equal((res.jsonBody as Body).error?.code, 'forbidden');
+  assert.equal(devices.calls, 0);
+});
+
+test('400 naming the problem when the idempotency key is missing, with no storage call', async () => {
+  const { handler, context, devices } = setup(unit('dev-1'));
+  const res = await handler(req({ headers: { authorization: good.authorization }, body: { modelId: 'dm-001' } }), context);
   assert.equal(res.status, 400);
   const body = res.jsonBody as Body;
   assert.equal(body.error?.code, 'invalid_request');
-  assert.ok(body.error?.issues?.some((i) => i.startsWith('studentId')));
   assert.ok(body.error?.issues?.some((i) => i.startsWith('idempotencyKey')));
   assert.equal(devices.calls, 0);
 });

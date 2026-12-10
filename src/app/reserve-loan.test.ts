@@ -47,6 +47,7 @@ class MemDevices implements DeviceRepo {
     e.device = device; e.version++;
     return String(e.version);
   }
+  async countAvailable() { return 0; }
 }
 
 class MemLoans implements LoanRepo {
@@ -69,6 +70,9 @@ class MemLoans implements LoanRepo {
     return [...this.store.values()].find((l) => l.studentId === studentId && l.idempotencyKey === key);
   }
   async replace(): Promise<string> { return '1'; }
+  async findById() { return undefined; }
+  async listByStudent() { return []; }
+  async listActive() { return []; }
 }
 
 const recordingLog = () => {

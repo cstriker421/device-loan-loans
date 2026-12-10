@@ -1,0 +1,84 @@
+name: Build, test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Run tests with coverage
+        run: npm run test:coverage
+
+      # Build once: the exact files that passed the tests are the ones that get deployed.
+      - name: Stage the deployment package
+        run: |
+          mkdir package
+          cp -r dist host.json package.json package-lock.json package/
+          npm ci --omit=dev --prefix package
+          cd package && zip -qr ../loan.zip .
+
+      - name: Upload the deployment package
+        uses: actions/upload-artifact@v4
+        with:
+          name: loan-package
+          path: loan.zip
+
+  deploy-test:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy-test
+    permissions:
+      id-token: write # lets the job ask GitHub for a token that Azure trusts
+      contents: read
+    steps:
+      - name: Download the deployment package
+        uses: actions/download-artifact@v4
+        with:
+          name: loan-package
+
+      - name: Sign in to Azure (OIDC, no stored password)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to the Test function app
+        uses: Azure/functions-action@v1
+        with:
+          app-name: deviceloan-test-gdm-loan-func
+          package: loan.zip
+
+      - name: Smoke test
+        run: |
+          HOST=$(az functionapp show -g deviceloan-test-gdm-rg -n deviceloan-test-gdm-loan-func --query defaultHostName -o tsv)
+          echo "Checking https://$HOST"
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://$HOST/api/health"
+          echo
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' "https://$HOST/api/availability")
+          test "$code" = "401" || { echo "Expected 401 without a token, got $code"; exit 1; }
+          echo "Availability correctly rejects a request with no token (401)"
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"modelId":"dm-001"}' "https://$HOST/api/loans")
+          test "$code" = "401" || { echo "Expected 401 for a reservation without a token, got $code"; exit 1; }
+          echo "Reservation correctly rejects a request with no token (401)"

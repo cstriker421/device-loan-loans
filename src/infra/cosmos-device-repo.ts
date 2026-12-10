@@ -84,4 +84,17 @@ export class CosmosDeviceRepo implements DeviceRepo {
       throw error;
     }
   }
+
+  async countAvailable(modelId: string): Promise<number> {
+    const { resources } = await this.container.items
+      .query<number>(
+        {
+          query: 'SELECT VALUE COUNT(1) FROM c WHERE c.status = @status',
+          parameters: [{ name: '@status', value: 'available' }],
+        },
+        { partitionKey: modelId },
+      )
+      .fetchAll();
+    return resources[0] ?? 0;
+  }
 }
