@@ -27,29 +27,12 @@ jobs:
         run: npm run build
 
       - name: Run tests with coverage
-        run: |
-          set -o pipefail
-          npm run test:coverage 2>&1 | tee test-output.txt
+        run: npm run test:ci
 
-      # Node's test runner writes no job summary of its own, so build one from its output
       - name: Write the test summary
         if: always()
-        run: |
-          count() { grep -m1 -oE "^(# |ℹ )$1 [0-9]+" test-output.txt | grep -oE '[0-9]+$' || echo '?'; }
-          {
-            echo "## Test report (Node test runner)"
-            echo
-            echo "**$(count pass) passed**, $(count fail) failed, $(count skipped) skipped, out of $(count tests) tests"
-            echo
-            echo "<details><summary>Coverage</summary>"
-            echo
-            echo '```'
-            sed -n -E '/^(# |ℹ )start of coverage report/,/^(# |ℹ )end of coverage report/p' test-output.txt | sed -E 's/^(# |ℹ )//'
-            echo '```'
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: node scripts/test-summary.mjs node test-results.json >> "$GITHUB_STEP_SUMMARY"
 
-      # Build once: the exact files that passed the tests are the ones that get deployed.
       - name: Stage the deployment package
         run: |
           mkdir package

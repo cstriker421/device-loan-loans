@@ -11,7 +11,8 @@
     "start": "func start",
     "test": "npm run build && node --test \"dist/src/**/*.test.js\"",
     "seed": "npm run build && node dist/src/seed/seed.js",
-    "test:coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-exclude=\"dist/src/**/*.test.js\" \"dist/src/**/*.test.js\""
+    "test:coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-exclude=\"dist/src/**/*.test.js\" \"dist/src/**/*.test.js\"",
+    "test:ci": "npm run build && node --test --experimental-test-coverage --test-coverage-exclude=\"dist/src/**/*.test.js\" --test-coverage-exclude=\"dist/src/testing/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/node-results-reporter.mjs --test-reporter-destination=test-results.json \"dist/src/**/*.test.js\""
   },
   "dependencies": {
     "@azure/cosmos": "^4.10.2",

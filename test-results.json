@@ -1,0 +1,201 @@
+{
+  "runner": "Node test runner",
+  "files": [
+    {
+      "path": "dist/src/app/change-loan-status.test.js",
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/app/reserve-loan.test.js",
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/auth/auth.test.js",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/auth/jwks.test.js",
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/domain/domain.test.js",
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/domain/restore.test.js",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/http/loan-handlers.test.js",
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/http/reserve-loan-handler.test.js",
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/infra/cosmos-repos.test.js",
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "path": "dist/src/seed/units.test.js",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "failures": [],
+  "coverage": {
+    "totals": {
+      "lines": 96.9283276450512,
+      "branches": 89.18367346938776,
+      "functions": 91.70731707317073
+    },
+    "files": [
+      {
+        "path": "dist/src/app/change-loan-status.js",
+        "lines": 93.7984496124031,
+        "branches": 85.41666666666667,
+        "functions": 90.9090909090909
+      },
+      {
+        "path": "dist/src/app/count-available.js",
+        "lines": 100,
+        "branches": 90,
+        "functions": 83.33333333333333
+      },
+      {
+        "path": "dist/src/app/list-loans.js",
+        "lines": 100,
+        "branches": 100,
+        "functions": 100
+      },
+      {
+        "path": "dist/src/app/reserve-loan.js",
+        "lines": 98.14814814814815,
+        "branches": 93.02325581395348,
+        "functions": 92.85714285714286
+      },
+      {
+        "path": "dist/src/auth/auth.js",
+        "lines": 100,
+        "branches": 94.5945945945946,
+        "functions": 92.85714285714286
+      },
+      {
+        "path": "dist/src/auth/jwks.js",
+        "lines": 100,
+        "branches": 96.66666666666667,
+        "functions": 92.3076923076923
+      },
+      {
+        "path": "dist/src/domain/device.js",
+        "lines": 100,
+        "branches": 100,
+        "functions": 100
+      },
+      {
+        "path": "dist/src/domain/errors.js",
+        "lines": 100,
+        "branches": 100,
+        "functions": 100
+      },
+      {
+        "path": "dist/src/domain/loan.js",
+        "lines": 95.29411764705883,
+        "branches": 93.10344827586206,
+        "functions": 100
+      },
+      {
+        "path": "dist/src/domain/persistence.js",
+        "lines": 100,
+        "branches": 100,
+        "functions": 100
+      },
+      {
+        "path": "dist/src/domain/restore.js",
+        "lines": 100,
+        "branches": 96.96969696969697,
+        "functions": 100
+      },
+      {
+        "path": "dist/src/http/endpoint.js",
+        "lines": 100,
+        "branches": 86.84210526315789,
+        "functions": 92.85714285714286
+      },
+      {
+        "path": "dist/src/http/function-logger.js",
+        "lines": 100,
+        "branches": 100,
+        "functions": 100
+      },
+      {
+        "path": "dist/src/http/loan-action-handler.js",
+        "lines": 100,
+        "branches": 75,
+        "functions": 80
+      },
+      {
+        "path": "dist/src/http/read-handlers.js",
+        "lines": 100,
+        "branches": 86.95652173913044,
+        "functions": 92.85714285714286
+      },
+      {
+        "path": "dist/src/http/reserve-loan-handler.js",
+        "lines": 100,
+        "branches": 86.66666666666667,
+        "functions": 90
+      },
+      {
+        "path": "dist/src/infra/cosmos-device-repo.js",
+        "lines": 92.66055045871559,
+        "branches": 78.57142857142857,
+        "functions": 95
+      },
+      {
+        "path": "dist/src/infra/cosmos-loan-repo.js",
+        "lines": 93.44262295081967,
+        "branches": 84,
+        "functions": 96.15384615384616
+      },
+      {
+        "path": "dist/src/infra/cosmos-options.js",
+        "lines": 68.42105263157895,
+        "branches": 100,
+        "functions": 50
+      },
+      {
+        "path": "dist/src/infra/fake-event-publisher.js",
+        "lines": 100,
+        "branches": 87.5,
+        "functions": 66.66666666666667
+      },
+      {
+        "path": "dist/src/seed/units.js",
+        "lines": 100,
+        "branches": 100,
+        "functions": 100
+      }
+    ]
+  }
+}
