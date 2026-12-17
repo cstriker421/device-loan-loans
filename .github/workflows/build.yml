@@ -88,3 +88,48 @@ jobs:
           code=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"modelId":"dm-001"}' "https://$HOST/api/loans")
           test "$code" = "401" || { echo "Expected 401 for a reservation without a token, got $code"; exit 1; }
           echo "Reservation correctly rejects a request with no token (401)"
+
+  # Same build, promoted after a reviewer approves the "staging" environment in GitHub
+  deploy-staging:
+    needs: deploy-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: deploy-staging
+    permissions:
+      id-token: write # lets the job ask GitHub for a token that Azure trusts
+      contents: read
+    steps:
+      - name: Download the deployment package
+        uses: actions/download-artifact@v4
+        with:
+          name: loan-package
+
+      - name: Sign in to Azure (OIDC, no stored password)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to the Test function app
+        uses: Azure/functions-action@v1
+        with:
+          app-name: deviceloan-staging-gdm-loan-func
+          package: loan.zip
+
+      - name: Smoke test
+        run: |
+          HOST=$(az functionapp show -g deviceloan-staging-gdm-rg -n deviceloan-staging-gdm-loan-func --query defaultHostName -o tsv)
+          echo "Checking https://$HOST"
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://$HOST/api/health"
+          echo
+          # Ready means the deployed app reached its database with its own managed identity
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://$HOST/api/ready"
+          echo
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' "https://$HOST/api/availability")
+          test "$code" = "401" || { echo "Expected 401 without a token, got $code"; exit 1; }
+          echo "Availability correctly rejects a request with no token (401)"
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"modelId":"dm-001"}' "https://$HOST/api/loans")
+          test "$code" = "401" || { echo "Expected 401 for a reservation without a token, got $code"; exit 1; }
+          echo "Reservation correctly rejects a request with no token (401)"
