@@ -68,6 +68,16 @@ test('journey: staff collect then return a loan, with events in the log and the 
   assert.deepEqual(published, ['loan.collected', 'loan.returned']);
 });
 
+test('the caller\'s correlation id is echoed back and stamped on every log line, events included', async () => {
+  const { collect, context, events } = setup();
+  const request = { ...req(staff, { loanId: 'loan-a' }), headers: new Headers({ authorization: staff, 'x-correlation-id': 'corr-123' }) } as unknown as HttpRequest;
+  const res = await collect(request, context);
+  assert.equal((res.headers as Record<string, string>)['x-correlation-id'], 'corr-123');
+  const lines = events();
+  assert.ok(lines.some((l) => l.event === 'event.published'));
+  assert.ok(lines.every((l) => l.correlationId === 'corr-123'));
+});
+
 test('a student trying to collect or return gets 403 and nothing changes', async () => {
   const { collect, giveBack, context, loans } = setup();
   assert.equal((await collect(req(student, { loanId: 'loan-a' }), context)).status, 403);

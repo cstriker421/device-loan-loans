@@ -7,6 +7,7 @@ import type { Authenticate, AuthUser, Role } from '../auth/auth';
 import type { Logger } from '../app/logger';
 import { DomainValidationError } from '../domain/errors';
 import { createFunctionLogger } from './function-logger';
+import { correlationIdOf } from './correlation';
 
 export type Reply = { status: number; outcome: string; body: unknown };
 
@@ -40,7 +41,8 @@ const describeError = (error: unknown) =>
 export function createEndpoint<D>(spec: EndpointSpec<D>) {
   return async (request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> => {
     const startedAt = Date.now();
-    const log = createFunctionLogger(context);
+    const correlationId = correlationIdOf(request.headers.get('x-correlation-id'));
+    const log = createFunctionLogger(context, { correlationId });
     let user: AuthUser | undefined;
 
     const finish = (reply: Reply): HttpResponseInit => {
@@ -50,7 +52,7 @@ export function createEndpoint<D>(spec: EndpointSpec<D>) {
       return {
         status: reply.status,
         jsonBody: reply.body,
-        ...(reply.status === 401 ? { headers: { 'WWW-Authenticate': 'Bearer' } } : {}),
+        headers: { 'x-correlation-id': correlationId, ...(reply.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {}) },
       };
     };
 
@@ -68,7 +70,7 @@ export function createEndpoint<D>(spec: EndpointSpec<D>) {
       }
       // Full detail goes to the log; the caller only gets a safe and consistent error
       log.error(`http.${spec.name}.failed`, { durationMs: Date.now() - startedAt, ...describeError(error) });
-      return { status: 500, jsonBody: errorBody('internal_error', spec.failureMessage) };
+      return { status: 500, headers: { 'x-correlation-id': correlationId }, jsonBody: errorBody('internal_error', spec.failureMessage) };
     }
   };
 }

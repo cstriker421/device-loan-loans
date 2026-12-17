@@ -4,8 +4,9 @@
 import type { InvocationContext } from '@azure/functions';
 import type { LogData, Logger } from '../app/logger';
 
-export function createFunctionLogger(context: InvocationContext): Logger {
-  const line = (event: string, data?: LogData) => JSON.stringify({ event, ...data });
+/** `base` fields (e.g. the correlation id) are added to every line */
+export function createFunctionLogger(context: InvocationContext, base: LogData = {}): Logger {
+  const line = (event: string, data?: LogData) => JSON.stringify({ event, ...data, ...base });
   return {
     info: (event, data) => context.info(line(event, data)),
     warn: (event, data) => context.warn(line(event, data)),

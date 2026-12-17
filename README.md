@@ -42,6 +42,7 @@ the wrong role gives `403` (`forbidden`).
 | `GET /api/loans` | student or staff | `200` with `{ "loans": [...] }`: staff see every reserved or collected loan, a student sees their own | |
 | `GET /api/availability?modelIds=dm-001,dm-002` | student or staff | `200` with `{ "availability": { "dm-001": 2, … } }`. Called by the Catalogue Service with the user's token | `400` for no models, more than 50, or a malformed id |
 | `GET /api/health` | none | `200` `{"status":"ok","service":"loan-service"}` | |
+| `GET /api/ready` | none | `200` `{"status":"ready"}` when both containers answer within 5 seconds using the app's identity | `503` `not-ready` (the cause is logged) |
 
 Any endpoint can answer `500` `internal_error` with a safe message; the real cause is in the logs.
 
@@ -127,7 +128,7 @@ npm start           # http://localhost:7071
 
 ## Observability
 
-One structured JSON log line per event, so each is a single row in Log Analytics. The use case logs
+One structured JSON log line per event, so each is a single row in Log Analytics. Every line of a request, events included, carries its `correlationId` (from the caller's `x-correlation-id` header, or a new one), which is also returned in the response header. The use case logs
 through a logging port, so business code has no dependency on Azure.
 
 | Event | Level | Meaning |

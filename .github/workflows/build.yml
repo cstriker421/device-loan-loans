@@ -79,6 +79,9 @@ jobs:
           echo "Checking https://$HOST"
           curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://$HOST/api/health"
           echo
+          # Ready means the deployed app reached its database with its own managed identity
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://$HOST/api/ready"
+          echo
           code=$(curl --silent --output /dev/null --write-out '%{http_code}' "https://$HOST/api/availability")
           test "$code" = "401" || { echo "Expected 401 without a token, got $code"; exit 1; }
           echo "Availability correctly rejects a request with no token (401)"

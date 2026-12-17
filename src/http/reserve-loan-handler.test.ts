@@ -115,7 +115,8 @@ test('401 with a Bearer challenge and no storage call when there is no token', a
   const { handler, context, devices, lines } = setup(unit('dev-1'));
   const res = await handler(req({ headers: { 'idempotency-key': 'key-alice-0001' }, body: { modelId: 'dm-001' } }), context);
   assert.equal(res.status, 401);
-  assert.deepEqual(res.headers, { 'WWW-Authenticate': 'Bearer' });
+  assert.equal((res.headers as Record<string, string>)['WWW-Authenticate'], 'Bearer');
+  assert.ok((res.headers as Record<string, string>)['x-correlation-id']);
   assert.equal(devices.calls, 0);
   const rejected = lines.map((l) => JSON.parse(l.line)).find((l) => l.event === 'auth.rejected');
   assert.equal(rejected.reason, 'missing_token');
